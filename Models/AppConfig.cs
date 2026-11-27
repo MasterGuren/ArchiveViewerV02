@@ -177,6 +177,10 @@ public class AppState
     [JsonPropertyName("open_next_after_remove")]
     public bool OpenNextAfterRemove { get; set; } = true;
 
+    // タグ閲覧/タグ動画の左ペイン「プリセットで設定」の開閉状態（両モード共通）
+    [JsonPropertyName("tag_preset_pane_open")]
+    public bool TagPresetPaneOpen { get; set; } = true;
+
     [JsonPropertyName("tag_file_list_wrap_tags")]
     public bool TagFileListWrapTags { get; set; } = true;
 

@@ -69,6 +69,9 @@ public partial class MainWindow : Window
     // 移動・削除で開いていたファイルが無くなった後、次のファイルを自動で開くか（falseなら閉じたままにする）
     private bool _openNextAfterRemove = true;
 
+    // 左ペイン「プリセットで設定」の開閉状態（タグ閲覧/タグ動画共通）
+    private bool _tagPresetPaneOpen = true;
+
     // Archive state
     private string? _archivePath;
     private List<string> _imageNames = [];
@@ -267,6 +270,7 @@ public partial class MainWindow : Window
         _tagVideoMoveFolders = _config.State.TagVideoMoveFolders ?? [];
         _tagVideoMoveTargetFolder = _config.State.TagVideoMoveTargetFolder;
         _openNextAfterRemove = _config.State.OpenNextAfterRemove;
+        _tagPresetPaneOpen = _config.State.TagPresetPaneOpen;
 
         LoadPreset(_extractCurrentPreset, _extractPresets, ref _extractActions, ref _extractSourceFolders, ref _extractTrashFolder);
         _imagePresets = _config.ImagePresets;
@@ -365,6 +369,7 @@ public partial class MainWindow : Window
         _config.State.TagVideoMoveFolders = _tagVideoMoveFolders;
         _config.State.TagVideoMoveTargetFolder = _tagVideoMoveTargetFolder;
         _config.State.OpenNextAfterRemove = _openNextAfterRemove;
+        _config.State.TagPresetPaneOpen = _tagPresetPaneOpen;
     }
 
     /// <summary>
@@ -1034,7 +1039,7 @@ public partial class MainWindow : Window
         removeModeBtn.ToolTip = removeMode
             ? "タグを外すモードを終了（クリックで検索に戻る）"
             : "タグを外すモードに入る（タグをクリックするとこのファイルから外す。別のファイルに移ると自動で解除）";
-        removeModeBtn.IsEnabled = removeMode || currentTags.Count > 0;
+        if (!removeMode && currentTags.Count == 0) DisableSidebarButton(removeModeBtn);
         if (removeMode) removeModeBtn.Background = new SolidColorBrush(Color.FromRgb(0x7f, 0x1d, 0x1d));
         DockPanel.SetDock(removeModeBtn, Dock.Right);
         tagHeaderRow.Children.Add(removeModeBtn);
@@ -1051,7 +1056,7 @@ public partial class MainWindow : Window
         savePresetBtn.Margin = new Thickness(0, 3, 0, 0);
         savePresetBtn.FontSize = 11;
         savePresetBtn.ToolTip = "今付いているタグの組み合わせに名前を付けて登録（ファイル一覧の右クリックから貼り付け可）";
-        savePresetBtn.IsEnabled = currentTags.Count > 0;
+        if (currentTags.Count == 0) DisableSidebarButton(savePresetBtn);
         LeftSidebarPinned.Children.Add(savePresetBtn);
 
         AddSidebarSeparator(LeftSidebarPinned, margin: 5);
@@ -1070,8 +1075,14 @@ public partial class MainWindow : Window
             var addTagBtn = CreateSidebarButton("+ タグを追加", () => OpenTagPickerForCurrentFile());
             addTagBtn.Margin = new Thickness(0, 4, 0, 0);
             LeftSidebar.Children.Add(addTagBtn);
+        }
 
-            AddSidebarSeparator();
+        // プリセット管理ボタンもこのペインの見出しにあるので、ファイルを開いていなくても常に出す
+        BuildTagPresetQuickPane();
+        AddSidebarSeparator();
+
+        if (_archivePath != null)
+        {
             BuildInlineTagCheckboxArea();
 
             AddSidebarSeparator();
@@ -1080,10 +1091,6 @@ public partial class MainWindow : Window
         var tagManagerBtn = CreateSidebarButton("🏷 タグ管理", () => OpenTagManagerDialog());
         tagManagerBtn.Margin = new Thickness(0, 4, 0, 4);
         LeftSidebar.Children.Add(tagManagerBtn);
-
-        var presetManagerBtn = CreateSidebarButton("📋 タグプリセット管理", () => OpenTagPresetManagerDialog());
-        presetManagerBtn.Margin = new Thickness(0, 0, 0, 4);
-        LeftSidebar.Children.Add(presetManagerBtn);
 
         AddSidebarSeparator();
 
@@ -1197,8 +1204,14 @@ public partial class MainWindow : Window
             var addTagBtn = CreateSidebarButton("+ タグを追加", () => OpenTagPickerForCurrentFile());
             addTagBtn.Margin = new Thickness(0, 4, 0, 0);
             LeftSidebar.Children.Add(addTagBtn);
+        }
 
-            AddSidebarSeparator();
+        // プリセット管理ボタンもこのペインの見出しにあるので、ファイルを開いていなくても常に出す
+        BuildTagPresetQuickPane();
+        AddSidebarSeparator();
+
+        if (_videoPath != null)
+        {
             BuildInlineTagCheckboxArea();
 
             AddSidebarSeparator();
@@ -1207,10 +1220,6 @@ public partial class MainWindow : Window
         var tagManagerBtn = CreateSidebarButton("🏷 タグ管理", () => OpenTagManagerDialog());
         tagManagerBtn.Margin = new Thickness(0, 4, 0, 4);
         LeftSidebar.Children.Add(tagManagerBtn);
-
-        var presetManagerBtn = CreateSidebarButton("📋 タグプリセット管理", () => OpenTagPresetManagerDialog());
-        presetManagerBtn.Margin = new Thickness(0, 0, 0, 4);
-        LeftSidebar.Children.Add(presetManagerBtn);
 
         AddSidebarSeparator();
 
@@ -3132,6 +3141,125 @@ public partial class MainWindow : Window
 
         TagRepository.SaveTagPreset(name, tags.Select(t => t.Id), domain);
         SetStatus($"プリセット「{name}」を登録しました: {string.Join(", ", tags.Select(t => t.Name))}");
+        RebuildSidebar(); // 左ペインの「プリセットで設定」に登録したプリセットを出す
+    }
+
+    /// <summary>
+    /// 左ペインの開閉式「プリセットで設定」（タグ閲覧/タグ動画共通）。開いている間はプリセットごとのボタンを並べ、
+    /// ワンクリックで表示中ファイルにそのプリセットのタグを追加する（右クリックの貼り付けと同じく追加のみ、既存タグは消さない）。
+    /// プリセットのタグが既に全部付いているボタンには✓を付ける。
+    /// </summary>
+    private void BuildTagPresetQuickPane()
+    {
+        // ファイルを開いていない間も、プリセット管理に入れるようペイン自体は出す（プリセットのボタンは押せない）
+        var path = CurrentTagFilePath;
+        var domain = CurrentTagDomain;
+        var presets = TagRepository.GetTagPresets(domain);
+
+        var headerRow = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
+        var manageBtn = CreateSidebarButton("📋 管理", () => OpenTagPresetManagerDialog());
+        manageBtn.Margin = new Thickness(4, 0, 0, 0);
+        manageBtn.Padding = new Thickness(6, 3, 6, 3);
+        manageBtn.ToolTip = "タグプリセット管理（名前変更・タグの編集・削除・並べ替え）";
+        DockPanel.SetDock(manageBtn, Dock.Right);
+        headerRow.Children.Add(manageBtn);
+
+        var headerBtn = CreateSidebarButton($"{(_tagPresetPaneOpen ? "▼" : "▶")} プリセットで設定（{presets.Count}）", () =>
+        {
+            _tagPresetPaneOpen = !_tagPresetPaneOpen;
+            SaveStateOnly();
+            RebuildSidebar();
+        });
+        headerBtn.Margin = new Thickness(0);
+        headerBtn.HorizontalContentAlignment = System.Windows.HorizontalAlignment.Left;
+        headerBtn.ToolTip = "クリックで開閉。プリセットを押すと、このファイルにそのタグをまとめて追加します";
+        headerRow.Children.Add(headerBtn);
+        LeftSidebar.Children.Add(headerRow);
+
+        if (!_tagPresetPaneOpen) return;
+
+        if (presets.Count == 0)
+        {
+            AddSidebarText("（プリセットが登録されていません）", fontSize: 12);
+            return;
+        }
+
+        var currentIds = path == null ? [] : GetCurrentFileTags().Select(t => t.Id).ToHashSet();
+        foreach (var preset in presets)
+        {
+            var tagIds = preset.Tags.Select(t => t.Id).ToList();
+            var alreadySet = tagIds.Count > 0 && tagIds.All(currentIds.Contains);
+            var label = $"プリセット「{preset.Name}」の";
+
+            // ボタンの中身: 1行目にプリセット名、2行目以降に設定されるタグを色付きピルで並べる
+            var content = new StackPanel();
+            content.Children.Add(new TextBlock
+            {
+                Text = alreadySet ? $"✓ {preset.Name}" : preset.Name,
+                FontFamily = new FontFamily(Theme.FontFamily),
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            if (tagIds.Count > 0)
+            {
+                var pills = new WrapPanel { Margin = new Thickness(0, 2, 0, 0) };
+                foreach (var tag in preset.Tags)
+                    pills.Children.Add(BuildPresetTagPill(tag));
+                content.Children.Add(pills);
+            }
+            else
+            {
+                content.Children.Add(new TextBlock
+                {
+                    Text = "（タグがすべて削除されています）",
+                    Foreground = Theme.SubtextBrush,
+                    FontFamily = new FontFamily(Theme.FontFamily),
+                    FontSize = 11
+                });
+            }
+
+            var btn = CreateSidebarButton("", () =>
+            {
+                if (path != null) AddTagsToFiles([path], tagIds, domain, label);
+            });
+            btn.Content = content;
+            btn.Margin = new Thickness(0, 3, 0, 0);
+            btn.Padding = new Thickness(6, 3, 6, 1);
+            btn.HorizontalContentAlignment = System.Windows.HorizontalAlignment.Stretch;
+            if (path == null || tagIds.Count == 0) DisableSidebarButton(btn);
+            btn.ToolTip = path == null ? "ファイルを開くと設定できます"
+                : alreadySet ? "このプリセットのタグは設定済みです"
+                : "クリックでこのファイルにタグを追加";
+            LeftSidebar.Children.Add(btn);
+        }
+    }
+
+    /// <summary>プリセットのボタン内に並べる、タグ名＋タグ色の表示専用ピル（クリックはボタン側が受ける）。</summary>
+    private static Border BuildPresetTagPill(Tag tag)
+    {
+        var bgColor = string.IsNullOrEmpty(tag.Color)
+            ? Theme.PanelColor
+            : (Color)ColorConverter.ConvertFromString(tag.Color)!;
+        var bgBrush = new SolidColorBrush(bgColor);
+        return new Border
+        {
+            Background = bgBrush,
+            BorderBrush = Theme.TagChipOutlineBrush(bgColor),
+            BorderThickness = new Thickness(1),
+            // 右サイドバーのファイル一覧のタグ（TagListItemTemplateWrap）と同じ大きさに揃える
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(4, 1, 4, 1),
+            Margin = new Thickness(0, 0, 3, 3),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock
+            {
+                Text = tag.Name,
+                Foreground = ContrastForeground(bgBrush),
+                FontFamily = new FontFamily(Theme.FontFamily),
+                FontSize = 9
+            }
+        };
     }
 
     /// <summary>
@@ -4580,6 +4708,17 @@ public partial class MainWindow : Window
         };
         btn.Click += (_, _) => onClick();
         return btn;
+    }
+
+    /// <summary>
+    /// サイドバーのボタンを「押せない」表示にする。IsEnabled=falseだと標準テンプレートが背景を白っぽく塗り替えて
+    /// テーマから浮くため、背景色はそのままに薄く表示してクリック・フォーカスだけ受け付けなくする。
+    /// </summary>
+    private static void DisableSidebarButton(Button btn)
+    {
+        btn.IsHitTestVisible = false;
+        btn.Focusable = false;
+        btn.Opacity = 0.45;
     }
 
     // ======== PRESET SECTION ========
