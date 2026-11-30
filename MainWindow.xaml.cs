@@ -211,6 +211,8 @@ public partial class MainWindow : Window
         UpdateOrientButtons();
         UpdateVideoEndActionButtons();
         UpdateVideoScrollButtons();
+        InitTouchMode();
+        if (_config.State.TouchMode) SetTouchMode(true);
 
         // 初回再生の待ち時間をなくすため、libVLCの初期化を起動直後から裏で走らせておく
         _ = EnsureLibVlcAsync();
@@ -271,6 +273,8 @@ public partial class MainWindow : Window
         _tagVideoMoveTargetFolder = _config.State.TagVideoMoveTargetFolder;
         _openNextAfterRemove = _config.State.OpenNextAfterRemove;
         _tagPresetPaneOpen = _config.State.TagPresetPaneOpen;
+        _touchScale = _config.State.TouchScale;
+        _touchNextOnRight = _config.State.TouchNextOnRight;
 
         LoadPreset(_extractCurrentPreset, _extractPresets, ref _extractActions, ref _extractSourceFolders, ref _extractTrashFolder);
         _imagePresets = _config.ImagePresets;
@@ -370,6 +374,9 @@ public partial class MainWindow : Window
         _config.State.TagVideoMoveTargetFolder = _tagVideoMoveTargetFolder;
         _config.State.OpenNextAfterRemove = _openNextAfterRemove;
         _config.State.TagPresetPaneOpen = _tagPresetPaneOpen;
+        _config.State.TouchMode = _touchMode;
+        _config.State.TouchScale = _touchScale;
+        _config.State.TouchNextOnRight = _touchNextOnRight;
     }
 
     /// <summary>
@@ -542,6 +549,9 @@ public partial class MainWindow : Window
                 : "アーカイブをドロップまたは「開く」で選択";
         }
 
+        // 上で書き換えた右サイドバー等の構成を、タッチモード中はタッチ用の構成へ戻す
+        if (_touchMode) ApplyTouchLayout();
+
         RebuildSidebar();
 
         if (isTag && _tagLastOpenedPath != null)
@@ -576,6 +586,7 @@ public partial class MainWindow : Window
         BtnRating.IsChecked = _mode == "rating";
         BtnTag.IsChecked = _mode == "tag";
         BtnTagVideo.IsChecked = _mode == "tagvideo";
+        UpdateTouchModeButtons();
     }
 
     private void RightSidebarSplitter_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
@@ -606,6 +617,15 @@ public partial class MainWindow : Window
 
         LeftSidebar.Children.Clear();
         BuildPinnedTagHeader();
+
+        if (_touchMode)
+        {
+            // タッチモードの左パネルはタグ付け専用（フォルダ管理・移動先・テーマ等はPCモードで設定する）
+            BuildTouchSidebar();
+            Dispatcher.InvokeAsync(() => SidebarScroller.ScrollToVerticalOffset(scrollPos),
+                System.Windows.Threading.DispatcherPriority.Loaded);
+            return;
+        }
 
         switch (_mode)
         {
@@ -959,6 +979,14 @@ public partial class MainWindow : Window
         }
         LeftSidebarPinned.Visibility = Visibility.Visible;
 
+        if (_touchMode)
+        {
+            // タッチモードは設定済みタグだけを出す（ファイル操作・作品名入力・Web検索はPCモードで行う）
+            AddCurrentTagChipsSection(path);
+            AddSidebarSeparator(LeftSidebarPinned, margin: 5);
+            return;
+        }
+
         AddSidebarLabel("作業フォルダ", LeftSidebarPinned, fontSize: 12, marginTop: 0, marginBottom: 2);
         AddSidebarText(Path.GetDirectoryName(path) ?? "", LeftSidebarPinned, fontSize: 12);
 
@@ -1021,6 +1049,25 @@ public partial class MainWindow : Window
 
         AddSidebarSeparator(LeftSidebarPinned, margin: 5);
 
+        var currentTags = AddCurrentTagChipsSection(path);
+
+        var savePresetBtn = CreateSidebarButton("💾 タグをプリセット登録", () => SaveCurrentTagsAsPreset());
+        savePresetBtn.Padding = new Thickness(2, 1, 2, 1);
+        savePresetBtn.Margin = new Thickness(0, 3, 0, 0);
+        savePresetBtn.FontSize = 11;
+        savePresetBtn.ToolTip = "今付いているタグの組み合わせに名前を付けて登録（ファイル一覧の右クリックから貼り付け可）";
+        if (currentTags.Count == 0) DisableSidebarButton(savePresetBtn);
+        LeftSidebarPinned.Children.Add(savePresetBtn);
+
+        AddSidebarSeparator(LeftSidebarPinned, margin: 5);
+    }
+
+    /// <summary>
+    /// 固定ヘッダーの「設定済みタグ」（見出し＋タグを外すモードの切替＋タグのチップ）を追加し、表示したタグを返す。
+    /// PCモードとタッチモードで共通。
+    /// </summary>
+    private List<Tag> AddCurrentTagChipsSection(string path)
+    {
         var currentTags = GetCurrentFileTags();
 
         // 削除モードは入ったときのファイルでだけ有効。別のファイルに移ったら自動で解除する
@@ -1039,6 +1086,7 @@ public partial class MainWindow : Window
         removeModeBtn.ToolTip = removeMode
             ? "タグを外すモードを終了（クリックで検索に戻る）"
             : "タグを外すモードに入る（タグをクリックするとこのファイルから外す。別のファイルに移ると自動で解除）";
+        if (_touchMode) removeModeBtn.Padding = new Thickness(8, 4, 8, 4); // 指で押せる高さにする
         if (!removeMode && currentTags.Count == 0) DisableSidebarButton(removeModeBtn);
         if (removeMode) removeModeBtn.Background = new SolidColorBrush(Color.FromRgb(0x7f, 0x1d, 0x1d));
         DockPanel.SetDock(removeModeBtn, Dock.Right);
@@ -1051,15 +1099,7 @@ public partial class MainWindow : Window
             tagWrapPanel.Children.Add(BuildTagChipRow(tag, removeMode));
         LeftSidebarPinned.Children.Add(tagWrapPanel);
 
-        var savePresetBtn = CreateSidebarButton("💾 タグをプリセット登録", () => SaveCurrentTagsAsPreset());
-        savePresetBtn.Padding = new Thickness(2, 1, 2, 1);
-        savePresetBtn.Margin = new Thickness(0, 3, 0, 0);
-        savePresetBtn.FontSize = 11;
-        savePresetBtn.ToolTip = "今付いているタグの組み合わせに名前を付けて登録（ファイル一覧の右クリックから貼り付け可）";
-        if (currentTags.Count == 0) DisableSidebarButton(savePresetBtn);
-        LeftSidebarPinned.Children.Add(savePresetBtn);
-
-        AddSidebarSeparator(LeftSidebarPinned, margin: 5);
+        return currentTags;
     }
 
     private void BuildTagSidebar()
@@ -1752,14 +1792,28 @@ public partial class MainWindow : Window
             var items = _tagFileList.Select(p => new TagFileListItem(p, () => _archivePath)).ToList();
             TagFileListPanel.ItemsSource = items;
             if (selectedPaths is { Count: > 0 })
-                foreach (var item in items.Where(i => selectedPaths.Contains(i.Path)))
-                    TagFileListPanel.SelectedItems.Add(item);
+                RestoreListSelection(TagFileListPanel, items.Where(i => selectedPaths.Contains(i.Path)));
             _tagFileListPanelBuiltFor = _tagFileList;
             _suppressTagFileListSelection = false;
             TagScanLog($"[TagScan] 右サイドバー一覧の描画完了（{_tagFileList.Count:N0}件, 経過{panelSw.Elapsed.TotalSeconds:F1}秒）");
         }
 
         UpdateTagFileListHeaderText();
+    }
+
+    /// <summary>
+    /// 一覧を作り直した後に選択を戻す。タッチモードの一覧は単一選択で、単一選択中にSelectedItemsを変更すると
+    /// 例外になるため、その場合はSelectedItemで1件だけ戻す。
+    /// </summary>
+    private static void RestoreListSelection(System.Windows.Controls.ListBox list, IEnumerable<object> items)
+    {
+        if (list.SelectionMode == System.Windows.Controls.SelectionMode.Single)
+        {
+            list.SelectedItem = items.FirstOrDefault();
+            return;
+        }
+        foreach (var item in items)
+            list.SelectedItems.Add(item);
     }
 
     private void UpdateTagFileListHeaderText()
@@ -1779,7 +1833,12 @@ public partial class MainWindow : Window
     /// <summary>ダブルクリックしたファイルを開く。選択だけでは開かない（複数選択して一括操作できるようにするため）。</summary>
     private void TagFileListPanel_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        var idx = TagFileListPanel.SelectedIndex;
+        if (_touchMode) return; // タッチモードは1タップで開く（TouchList_Up）。2回目のタップで開き直さない
+        OpenTagFileFromList(TagFileListPanel.SelectedIndex);
+    }
+
+    private void OpenTagFileFromList(int idx)
+    {
         if (idx < 0 || idx >= _tagFileList.Count) return;
         _tagFileIndex = idx;
         LoadArchive(_tagFileList[idx]); // グリッド表示に戻す（ズーム状態を引き継がない）
@@ -2231,8 +2290,7 @@ public partial class MainWindow : Window
             var items = _tagVideoFileList.Select(p => new TagVideoFileListItem(p, () => _videoPath)).ToList();
             TagVideoFileListPanel.ItemsSource = items;
             if (selectedPaths is { Count: > 0 })
-                foreach (var item in items.Where(i => selectedPaths.Contains(i.Path)))
-                    TagVideoFileListPanel.SelectedItems.Add(item);
+                RestoreListSelection(TagVideoFileListPanel, items.Where(i => selectedPaths.Contains(i.Path)));
             _tagVideoFileListPanelBuiltFor = _tagVideoFileList;
             _suppressTagVideoFileListSelection = false;
         }
@@ -2257,7 +2315,12 @@ public partial class MainWindow : Window
     /// <summary>ダブルクリックした動画を再生する。選択だけでは再生しない（複数選択して一括操作できるようにするため）。</summary>
     private void TagVideoFileListPanel_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        var idx = TagVideoFileListPanel.SelectedIndex;
+        if (_touchMode) return; // タッチモードは1タップで開く（TouchList_Up）。2回目のタップで開き直さない
+        OpenTagVideoFileFromList(TagVideoFileListPanel.SelectedIndex);
+    }
+
+    private void OpenTagVideoFileFromList(int idx)
+    {
         if (idx < 0 || idx >= _tagVideoFileList.Count) return;
         _tagVideoFileIndex = idx;
         PlayVideo(_tagVideoFileList[idx], trackSiblings: false);
@@ -2689,10 +2752,11 @@ public partial class MainWindow : Window
             BorderBrush = removeMode ? new SolidColorBrush(Color.FromRgb(0xef, 0x44, 0x44)) : Theme.TagChipOutlineBrush(bgColor),
             BorderThickness = new Thickness(removeMode ? 2 : 1),
             CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(7, 1, 7, 1),
+            // タッチモードでは「タグを外す」ときに指で押せる大きさにする
+            Padding = _touchMode ? new Thickness(9, 5, 9, 5) : new Thickness(7, 1, 7, 1),
             VerticalAlignment = VerticalAlignment.Center,
             Cursor = System.Windows.Input.Cursors.Hand,
-            ToolTip = removeMode ? "クリックでこのファイルからタグを外す" : "クリックでこのタグだけで検索",
+            ToolTip = removeMode ? "クリックでこのファイルからタグを外す" : _touchMode ? null : "クリックでこのタグだけで検索",
             Child = new TextBlock
             {
                 Text = removeMode ? $"{tag.Name} ×" : tag.Name,
@@ -2703,7 +2767,8 @@ public partial class MainWindow : Window
         };
         if (removeMode)
             pill.MouseLeftButtonUp += (_, _) => ToggleCurrentFileTag(tag.Id, add: false);
-        else
+        else if (!_touchMode)
+            // タッチモードでは検索に使わない（指が触れただけで、送って見ている一覧が置き換わってしまうため）
             pill.MouseLeftButtonUp += (_, _) => SearchByTagOnly(tag.Id);
         row.Children.Add(pill);
         return row;
@@ -2766,7 +2831,7 @@ public partial class MainWindow : Window
             RebuildSidebar();
         });
         sortToggleBtn.ToolTip = "クリックで 通常順 → 件数順 → 名前順 を切り替え";
-        sortToggleBtn.Padding = new Thickness(6, 0, 6, 0);
+        sortToggleBtn.Padding = _touchMode ? new Thickness(8, 4, 8, 4) : new Thickness(6, 0, 6, 0);
         sortToggleBtn.Margin = new Thickness(8, 0, 0, 0);
         checklistHeaderRow.Children.Add(sortToggleBtn);
         LeftSidebar.Children.Add(checklistHeaderRow);
@@ -2803,6 +2868,12 @@ public partial class MainWindow : Window
                 Margin = new Thickness(0, 2, 4, 2),
                 IsChecked = currentIds.Contains(tag.Id)
             };
+            if (_touchMode)
+            {
+                // 行の上下に余白を足して、指で押せる高さにする（余白も含めて行全体が押せる）
+                checkBox.Padding = new Thickness(4, 6, 0, 6);
+                checkBox.VerticalContentAlignment = VerticalAlignment.Center;
+            }
             checkBox.Checked += (_, _) => ToggleCurrentFileTag(tag.Id, true);
             checkBox.Unchecked += (_, _) => ToggleCurrentFileTag(tag.Id, false);
             checkBox.ToolTip = "右クリックで名前変更";
@@ -2822,6 +2893,15 @@ public partial class MainWindow : Window
             var grid = new UniformGrid { Columns = 2 };
             foreach (var tag in ordered)
                 grid.Children.Add(BuildCheckbox(tag));
+
+            if (_touchMode)
+            {
+                // タッチモードではカテゴリ内スクロールにしない。スクロールの入れ子は指では扱いにくいので、
+                // パネル全体の1本のスクロールだけにする
+                grid.Margin = new Thickness(indent, 0, 0, 0);
+                LeftSidebar.Children.Add(grid);
+                return;
+            }
 
             // タグ数が多いカテゴリは、左ペイン全体を占領しないようカテゴリ内だけ縦スクロールにする。
             // 常にScrollViewer(MaxHeight指定)でラップし、実際の描画高さがしきい値を超えた場合のみ
@@ -2873,7 +2953,8 @@ public partial class MainWindow : Window
                 addTagToMinorBtn.Padding = new Thickness(6, 0, 6, 0);
                 addTagToMinorBtn.Margin = new Thickness(4, 0, 0, 0);
                 addTagToMinorBtn.ToolTip = $"「{minor.Name}」にタグを追加";
-                minorHeaderRow.Children.Add(addTagToMinorBtn);
+                // タグの新規追加は名前の入力が要るので、タッチモードでは出さない
+                if (!_touchMode) minorHeaderRow.Children.Add(addTagToMinorBtn);
                 LeftSidebar.Children.Add(minorHeaderRow);
 
                 AddTagGrid(TagRepository.GetTagsByMinorCategory(minor.Id, CurrentTagDomain), 16);
@@ -3162,7 +3243,8 @@ public partial class MainWindow : Window
         manageBtn.Padding = new Thickness(6, 3, 6, 3);
         manageBtn.ToolTip = "タグプリセット管理（名前変更・タグの編集・削除・並べ替え）";
         DockPanel.SetDock(manageBtn, Dock.Right);
-        headerRow.Children.Add(manageBtn);
+        // プリセット管理はダイアログでの編集・入力になるので、タッチモードでは出さない
+        if (!_touchMode) headerRow.Children.Add(manageBtn);
 
         var headerBtn = CreateSidebarButton($"{(_tagPresetPaneOpen ? "▼" : "▶")} プリセットで設定（{presets.Count}）", () =>
         {
@@ -5573,6 +5655,9 @@ public partial class MainWindow : Window
 
     private void OnCardClicked(int index, MouseButtonEventArgs e)
     {
+        // タッチモードでは選択を使わず、タップ（指を離したとき）で1枚表示を開く。TouchGrid_Upが処理する
+        if (_touchMode) return;
+
         if (_mode == "image")
         {
             // Image mode: single selection only
@@ -5597,6 +5682,7 @@ public partial class MainWindow : Window
 
     private void OnCardDoubleClicked(int index)
     {
+        if (_touchMode) return; // 1回目のタップで開いている
         OpenViewer(index);
     }
 
@@ -5681,6 +5767,7 @@ public partial class MainWindow : Window
         HeaderRow.Height = new GridLength(0);
         LeftSidebar.Margin = new Thickness(12, 12 + 56, 12, 12);
         RightSidebar.Padding = new Thickness(0, 56, 0, 0);
+        if (_touchMode) ApplyTouchLayout(); // タッチモードではタッチバーを出したままにする
         ViewerBottomBar.Opacity = 0;
         ViewerOverlay.Visibility = Visibility.Visible;
         ApplyImageScaleMode();
@@ -5798,6 +5885,7 @@ public partial class MainWindow : Window
         HeaderRow.Height = new GridLength(56);
         LeftSidebar.Margin = new Thickness(12);
         RightSidebar.Padding = new Thickness(0);
+        if (_touchMode) ApplyTouchLayout(); // 上で戻したヘッダーを、タッチモードではタッチバーに戻す
         TxtStatus.Text = _statusBeforeViewer;
         TxtFileCounter.Text = "";
         if (_mode == "image")
@@ -5813,6 +5901,13 @@ public partial class MainWindow : Window
 
     private void ViewerOverlay_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
+        if (_touchMode)
+        {
+            // タッチモードはタップ位置でページ送り等を行う（ダブルタップの判定もTouchViewer_Up側で行う）
+            TouchViewer_Down(e);
+            return;
+        }
+
         if (e.ClickCount == 2)
         {
             // 拡大中なら全体表示に戻すだけ。全体表示のときは従来どおり閉じる
@@ -5833,6 +5928,7 @@ public partial class MainWindow : Window
     private void ViewerOverlay_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         if (_viewerPanning) ViewerOverlay.ReleaseMouseCapture();
+        if (_touchMode) TouchViewer_Up(e);
     }
 
     private void ViewerOverlay_LostMouseCapture(object sender, MouseEventArgs e)
@@ -5980,6 +6076,7 @@ public partial class MainWindow : Window
             ClampViewerPan();
             return;
         }
+        if (_touchMode) return; // 下端ホバーで出すバーはPCモード専用（タッチモードは中央タップで切り替える）
         var height = ViewerOverlay.ActualHeight;
 
         if (height - pos.Y <= 80)
@@ -8021,9 +8118,9 @@ public partial class MainWindow : Window
 
     private void DrawSeekBar(long time, long length)
     {
-        SeekBarCanvas.Children.Clear();
-        double w = SeekBarCanvas.ActualWidth;
-        double h = SeekBarCanvas.ActualHeight;
+        ActiveSeekCanvas.Children.Clear();
+        double w = ActiveSeekCanvas.ActualWidth;
+        double h = ActiveSeekCanvas.ActualHeight;
         if (w <= 0) return;
 
         double ratio = length > 0 ? (double)time / length : 0;
@@ -8037,7 +8134,7 @@ public partial class MainWindow : Window
         };
         Canvas.SetLeft(trackBg, 0);
         Canvas.SetTop(trackBg, (h - 4) / 2);
-        SeekBarCanvas.Children.Add(trackBg);
+        ActiveSeekCanvas.Children.Add(trackBg);
 
         // Filled track
         var trackFill = new System.Windows.Shapes.Rectangle
@@ -8048,7 +8145,7 @@ public partial class MainWindow : Window
         };
         Canvas.SetLeft(trackFill, 0);
         Canvas.SetTop(trackFill, (h - 4) / 2);
-        SeekBarCanvas.Children.Add(trackFill);
+        ActiveSeekCanvas.Children.Add(trackFill);
 
         // Knob
         var knob = new System.Windows.Shapes.Ellipse
@@ -8058,33 +8155,36 @@ public partial class MainWindow : Window
         };
         Canvas.SetLeft(knob, w * ratio - 6);
         Canvas.SetTop(knob, (h - 12) / 2);
-        SeekBarCanvas.Children.Add(knob);
+        ActiveSeekCanvas.Children.Add(knob);
     }
 
     private void SeekBar_MouseDown(object sender, MouseButtonEventArgs e)
     {
         _seekDragging = true;
-        SeekToPosition(e.GetPosition(SeekBarCanvas).X);
-        SeekBarCanvas.CaptureMouse();
+        SeekToPosition(e.GetPosition(ActiveSeekCanvas).X);
+        ActiveSeekCanvas.CaptureMouse();
     }
 
     private void SeekBar_MouseMove(object sender, MouseEventArgs e)
     {
         if (_seekDragging)
-            SeekToPosition(e.GetPosition(SeekBarCanvas).X);
+            SeekToPosition(e.GetPosition(ActiveSeekCanvas).X);
     }
 
     private void SeekBar_MouseUp(object sender, MouseButtonEventArgs e)
     {
         _seekDragging = false;
-        SeekBarCanvas.ReleaseMouseCapture();
+        ActiveSeekCanvas.ReleaseMouseCapture();
     }
 
     private void SeekToPosition(double x)
     {
         if (_vlcPlayer == null || _vlcPlayer.Length <= 0) return;
-        double ratio = Math.Clamp(x / SeekBarCanvas.ActualWidth, 0, 1);
+        double ratio = Math.Clamp(x / ActiveSeekCanvas.ActualWidth, 0, 1);
         long newTime = (long)(ratio * _vlcPlayer.Length);
+
+        // ドラッグ中は定期更新での描き直しが止まるので、タッチモードでは指の位置にすぐつまみを追従させる
+        if (_touchMode) DrawSeekBar(newTime, _vlcPlayer.Length);
 
         if (_vlcPlayer.State == VLCState.Ended || _vlcPlayer.State == VLCState.Stopped)
         {
@@ -8124,7 +8224,8 @@ public partial class MainWindow : Window
 
     private void VideoSurface_Click(object sender, MouseButtonEventArgs e)
     {
-        if (e.ClickCount == 2)
+        // タッチモードは常に全画面に近い構成なのでシアターモードは使わず、タップのたびに再生/一時停止を切り替える
+        if (e.ClickCount == 2 && !_touchMode)
         {
             ToggleVideoTheaterMode();
             e.Handled = true;

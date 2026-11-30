@@ -189,4 +189,16 @@ public class AppState
 
     [JsonPropertyName("left_sidebar_width")]
     public double LeftSidebarWidth { get; set; } = 300;
+
+    // タッチモード（iPad等でのタッチ操作用の表示。タグ閲覧/タグ動画専用）で起動するか
+    [JsonPropertyName("touch_mode")]
+    public bool TouchMode { get; set; }
+
+    // タッチモードの表示倍率。0以下ならウィンドウの幅から自動で決める
+    [JsonPropertyName("touch_scale")]
+    public double TouchScale { get; set; }
+
+    // タッチモードの1枚表示のめくり方向。true=右側が次のページ、false（既定）=左側が次のページ
+    [JsonPropertyName("touch_next_on_right")]
+    public bool TouchNextOnRight { get; set; }
 }

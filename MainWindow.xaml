@@ -213,8 +213,41 @@
         <Grid.RowDefinitions>
             <RowDefinition x:Name="HeaderRow" Height="56"/>
             <RowDefinition Height="*"/>
-            <RowDefinition Height="30"/>
+            <RowDefinition x:Name="StatusRow" Height="30"/>
         </Grid.RowDefinitions>
+
+        <!-- TOUCH BAR（タッチモード中だけHEADERの代わりに出す。中身はコード側でまとめて拡大する） -->
+        <Border x:Name="TouchBar" Grid.Row="0" Visibility="Collapsed" Background="{DynamicResource ThemePanel}"
+                BorderBrush="{DynamicResource ThemeBorder}" BorderThickness="0,0,0,1">
+            <DockPanel x:Name="TouchBarContent" Margin="4,3" LastChildFill="True">
+                <ToggleButton x:Name="BtnTouchTagPanel" DockPanel.Dock="Left" Content="🏷 タグ" Style="{StaticResource ModeButton}"
+                              Click="BtnTouchTagPanel_Click" FontFamily="Segoe UI Emoji, Yu Gothic UI" FontSize="13"
+                              Padding="8,5" Margin="0,0,8,0"/>
+                <ToggleButton x:Name="BtnTouchModeTag" DockPanel.Dock="Left" Content="閲覧" Style="{StaticResource ModeButton}"
+                              Click="BtnTag_Click" FontSize="13" Padding="8,5" Margin="0,0,2,0"/>
+                <ToggleButton x:Name="BtnTouchModeTagVideo" DockPanel.Dock="Left" Content="動画" Style="{StaticResource ModeButton}"
+                              Click="BtnTagVideo_Click" FontSize="13" Padding="8,5" Margin="0,0,8,0"/>
+                <Button DockPanel.Dock="Right" Content="🖥 PC" Style="{StaticResource DarkButton}" Click="BtnTouchExit_Click"
+                        FontFamily="Segoe UI Emoji, Yu Gothic UI" FontSize="13" Padding="8,5" Margin="8,0,0,0"/>
+                <ToggleButton x:Name="BtnTouchListPanel" DockPanel.Dock="Right" Content="📋 一覧" Style="{StaticResource ModeButton}"
+                              Click="BtnTouchListPanel_Click" FontFamily="Segoe UI Emoji, Yu Gothic UI" FontSize="13"
+                              Padding="8,5" Margin="8,0,0,0"/>
+                <Button DockPanel.Dock="Right" Content="🎲" Style="{StaticResource DarkButton}" Click="BtnTouchRandom_Click"
+                        FontFamily="Segoe UI Emoji, Yu Gothic UI" FontSize="13" Padding="10,5" Margin="8,0,0,0"/>
+                <Button DockPanel.Dock="Right" Content="▶" Style="{StaticResource AccentButton}" Click="BtnNext_Click"
+                        FontSize="13" Padding="14,5"/>
+                <Button DockPanel.Dock="Left" Content="◀" Style="{StaticResource AccentButton}" Click="BtnPrev_Click"
+                        FontSize="13" Padding="14,5"/>
+                <DockPanel VerticalAlignment="Center" Margin="6,0" LastChildFill="True">
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding Text, ElementName=TxtFilePosition}"
+                               Foreground="{DynamicResource ThemeSubtext}" FontFamily="Yu Gothic UI" FontSize="12"
+                               VerticalAlignment="Center" Margin="4,0,0,0"/>
+                    <TextBlock Text="{Binding Text, ElementName=TxtCurrentFile}"
+                               Foreground="{DynamicResource ThemeText}" FontFamily="Yu Gothic UI" FontSize="13" FontWeight="Bold"
+                               VerticalAlignment="Center" TextAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+            </DockPanel>
+        </Border>
 
         <!-- HEADER -->
         <Border x:Name="HeaderBar" Grid.Row="0" Background="{DynamicResource ThemePanel}" BorderBrush="{DynamicResource ThemeBorder}" BorderThickness="0,0,0,1">
@@ -300,10 +333,16 @@
                                TextTrimming="CharacterEllipsis"/>
                 </Grid>
 
-                <!-- タグDB切り替え（画面右端固定） -->
-                <Button x:Name="BtnTagDbMode" Grid.Column="2" Style="{StaticResource DarkButton}"
-                        Click="BtnTagDbMode_Click" VerticalAlignment="Center" Margin="8,0,0,0"
-                        FontWeight="Bold" ToolTip="タグDBの切り替え（デモ／本番）。次回起動時も保持されます。"/>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                    <!-- タッチモード（iPad等でのタッチ操作用の表示）への切り替え -->
+                    <Button x:Name="BtnTouchMode" Content="📱 タッチ" Style="{StaticResource DarkButton}"
+                            Click="BtnTouchMode_Click" FontFamily="Segoe UI Emoji, Yu Gothic UI" Margin="0,0,4,0"
+                            ToolTip="タッチ操作用の表示に切り替えます（タグ閲覧／タグ動画専用）。次回起動時も保持されます。"/>
+                    <!-- タグDB切り替え（画面右端固定） -->
+                    <Button x:Name="BtnTagDbMode" Style="{StaticResource DarkButton}"
+                            Click="BtnTagDbMode_Click"
+                            FontWeight="Bold" ToolTip="タグDBの切り替え（デモ／本番）。次回起動時も保持されます。"/>
+                </StackPanel>
             </Grid>
         </Border>
 
@@ -323,8 +362,8 @@
                           DragCompleted="RightSidebarSplitter_DragCompleted"/>
 
             <!-- LEFT SIDEBAR -->
-            <Border Grid.Column="0" Background="{DynamicResource ThemePanel}" BorderBrush="{DynamicResource ThemeBorder}" BorderThickness="0,0,1,0">
-                <DockPanel>
+            <Border x:Name="LeftSidebarBorder" Grid.Column="0" Background="{DynamicResource ThemePanel}" BorderBrush="{DynamicResource ThemeBorder}" BorderThickness="0,0,1,0">
+                <DockPanel x:Name="LeftSidebarRoot">
                     <StackPanel x:Name="LeftSidebarPinned" DockPanel.Dock="Top" Margin="12,12,12,0" Visibility="Collapsed"/>
                     <ScrollViewer x:Name="SidebarScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel x:Name="LeftSidebar" Margin="12"/>
@@ -441,6 +480,37 @@
                             </StackPanel>
                         </StackPanel>
                     </Border>
+
+                    <!-- タッチモード用の下部バー（画面中央のタップで表示を切り替える。中身はコード側でまとめて拡大する） -->
+                    <Border x:Name="TouchViewerBar" VerticalAlignment="Bottom" Visibility="Collapsed"
+                            Background="{DynamicResource ThemePanelOverlay}">
+                        <DockPanel x:Name="TouchViewerBarContent" Margin="4,3" LastChildFill="True">
+                            <Button DockPanel.Dock="Left" Content="✕ 閉じる" Style="{StaticResource DarkButton}"
+                                    Click="BtnTouchCloseViewer_Click" FontSize="13" Padding="8,5" Margin="0,0,8,0"/>
+                            <Button DockPanel.Dock="Right" Content="全体" Style="{StaticResource DarkButton}"
+                                    Click="BtnViewerZoomFit_Click" FontSize="13" Padding="8,5" Margin="2,0,0,0"/>
+                            <Button DockPanel.Dock="Right" Content="＋" Style="{StaticResource DarkButton}"
+                                    Click="BtnViewerZoomIn_Click" FontSize="13" Padding="10,5" Margin="2,0,0,0"/>
+                            <Button DockPanel.Dock="Right" Content="－" Style="{StaticResource DarkButton}"
+                                    Click="BtnViewerZoomOut_Click" FontSize="13" Padding="10,5" Margin="8,0,0,0"/>
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding Text, ElementName=TxtFileCounter}"
+                                       Foreground="{DynamicResource ThemeText}" FontFamily="Yu Gothic UI" FontSize="12"
+                                       VerticalAlignment="Center" TextAlignment="Center" MinWidth="56" Margin="6,0,0,0"/>
+                            <!-- ページ位置バー。透明の地全体で受け、押した位置へ即移動＋そのままドラッグできる -->
+                            <Grid x:Name="TouchViewerSeek" Background="Transparent" Height="28"
+                                  MouseLeftButtonDown="TouchViewerSeek_MouseDown"
+                                  MouseMove="TouchViewerSeek_MouseMove"
+                                  MouseLeftButtonUp="TouchViewerSeek_MouseUp"
+                                  LostMouseCapture="TouchViewerSeek_LostMouseCapture"
+                                  SizeChanged="TouchViewerSeek_SizeChanged">
+                                <Border Height="6" CornerRadius="3" Background="{DynamicResource ThemeBorder}" VerticalAlignment="Center"/>
+                                <Border x:Name="TouchViewerSeekFill" Height="6" CornerRadius="3" Width="0"
+                                        Background="{DynamicResource ThemeAccent}" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                                <Ellipse x:Name="TouchViewerSeekKnob" Width="16" Height="16" Fill="{DynamicResource ThemeText}"
+                                         HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                            </Grid>
+                        </DockPanel>
+                    </Border>
                 </Grid>
 
                 <!-- Video Player Overlay -->
@@ -533,13 +603,41 @@
                             </DockPanel>
                         </StackPanel>
                     </Border>
+
+                    <!-- タッチモード用の操作バー（上のVideoControlsBarの代わりに出す。中身はコード側でまとめて拡大する） -->
+                    <Border x:Name="TouchVideoBar" Grid.Row="1" Visibility="Collapsed" Background="{DynamicResource ThemePanel}">
+                        <StackPanel x:Name="TouchVideoBarContent" Margin="4,2,4,3">
+                            <DockPanel Margin="0,0,0,2">
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding Text, ElementName=VideoTimeText}"
+                                           Foreground="{DynamicResource ThemeSubtext}" FontFamily="Yu Gothic UI" FontSize="12"
+                                           VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                <Canvas x:Name="TouchSeekBarCanvas" Height="26" Background="Transparent"
+                                        MouseLeftButtonDown="SeekBar_MouseDown" MouseMove="SeekBar_MouseMove"
+                                        MouseLeftButtonUp="SeekBar_MouseUp"/>
+                            </DockPanel>
+                            <UniformGrid Rows="1">
+                                <Button Content="⏪30s" Style="{StaticResource DarkButton}" Click="VideoSkip_Click" Tag="-30"
+                                        FontSize="13" Padding="2,5" Margin="1,0"/>
+                                <Button Content="⏪10s" Style="{StaticResource DarkButton}" Click="VideoSkip_Click" Tag="-10"
+                                        FontSize="13" Padding="2,5" Margin="1,0"/>
+                                <Button Content="{Binding Content, ElementName=BtnPlayPause}" Style="{StaticResource AccentButton}"
+                                        Click="BtnPlayPause_Click" FontSize="14" Padding="2,5" Margin="1,0"/>
+                                <Button Content="10s⏩" Style="{StaticResource DarkButton}" Click="VideoSkip_Click" Tag="10"
+                                        FontSize="13" Padding="2,5" Margin="1,0"/>
+                                <Button Content="30s⏩" Style="{StaticResource DarkButton}" Click="VideoSkip_Click" Tag="30"
+                                        FontSize="13" Padding="2,5" Margin="1,0"/>
+                                <Button Content="{Binding Content, ElementName=BtnMute}" Style="{StaticResource DarkButton}"
+                                        Click="BtnMute_Click" FontFamily="Segoe UI Emoji" FontSize="13" Padding="2,5" Margin="1,0"/>
+                            </UniformGrid>
+                        </StackPanel>
+                    </Border>
                 </Grid>
             </Grid>
 
             <!-- RIGHT SIDEBAR (Extract mode / Tag mode) -->
             <Border x:Name="RightSidebar" Grid.Column="3" Background="{DynamicResource ThemePanel}"
                     BorderBrush="{DynamicResource ThemeBorder}" BorderThickness="1,0,0,0" Visibility="Collapsed">
-                <Grid>
+                <Grid x:Name="RightSidebarRoot">
                     <DockPanel x:Name="ExtractRightSidebarContent" Margin="12">
                         <!-- 抽出リストとファイル検索はタブで切り替える（範囲選択とファイル選びは同時には行わないため） -->
                         <UniformGrid DockPanel.Dock="Top" Columns="2" Margin="0,0,0,8">
@@ -614,10 +712,10 @@
                     </DockPanel>
 
                     <DockPanel x:Name="TagRightSidebarContent" Margin="12" Visibility="Collapsed">
-                        <TextBlock DockPanel.Dock="Top" Text="検索" Foreground="{DynamicResource ThemeText}"
+                        <TextBlock x:Name="TagSearchTitle" DockPanel.Dock="Top" Text="検索" Foreground="{DynamicResource ThemeText}"
                                    FontFamily="Yu Gothic UI" FontSize="14" FontWeight="Bold" Margin="0,0,0,8"/>
 
-                        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <StackPanel x:Name="TagSearchForm" DockPanel.Dock="Top" Margin="0,0,0,8">
                             <TextBlock Text="タグ" Foreground="{DynamicResource ThemeSubtext}" FontFamily="Yu Gothic UI" FontSize="12" Margin="0,0,0,2"/>
                             <StackPanel x:Name="TagSearchChipsPanel" Margin="0,0,0,4"/>
                             <Button Content="+ タグで絞り込む" Click="BtnTagSearchPickTags_Click" Padding="4" Margin="0,0,0,6"
@@ -662,10 +760,18 @@
                             </Grid>
                         </StackPanel>
 
-                        <Border DockPanel.Dock="Top" Height="1" Background="{DynamicResource ThemeBorder}" Margin="0,0,0,8"/>
+                        <Border x:Name="TagSearchSeparator" DockPanel.Dock="Top" Height="1" Background="{DynamicResource ThemeBorder}" Margin="0,0,0,8"/>
+
+                        <!-- タッチモード専用の行。検索条件の入力欄は出さず、保存済みの条件で検索し直すボタンだけを置く -->
+                        <UniformGrid x:Name="TouchTagListButtons" DockPanel.Dock="Top" Rows="1" Margin="0,0,0,6" Visibility="Collapsed">
+                            <Button Content="🔍 検索実行" Style="{StaticResource AccentButton}" Click="BtnExecuteTagSearch_Click"
+                                    FontFamily="Segoe UI Emoji, Yu Gothic UI" FontSize="13" Padding="2,6" Margin="0,0,2,0"/>
+                            <Button Content="▶ 先頭を開く" Style="{StaticResource DarkButton}" Click="BtnOpenTopTagFile_Click"
+                                    FontSize="13" Padding="2,6" Margin="2,0,0,0"/>
+                        </UniformGrid>
 
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
-                            <Button DockPanel.Dock="Right" Content="▶ 先頭を開く" Click="BtnOpenTopTagFile_Click" Padding="4,2" FontSize="11"
+                            <Button x:Name="BtnOpenTopTagFile" DockPanel.Dock="Right" Content="▶ 先頭を開く" Click="BtnOpenTopTagFile_Click" Padding="4,2" FontSize="11"
                                     Background="{DynamicResource ThemePanel}" Foreground="{DynamicResource ThemeText}" BorderBrush="{DynamicResource ThemeBorder}"/>
                             <Button x:Name="BtnToggleTagWrap" DockPanel.Dock="Right" Click="BtnToggleTagWrap_Click" Padding="4,2" FontSize="11" Margin="0,0,4,0"
                                     Background="{DynamicResource ThemePanel}" Foreground="{DynamicResource ThemeText}" BorderBrush="{DynamicResource ThemeBorder}"/>
@@ -673,7 +779,7 @@
                                        Foreground="{DynamicResource ThemeText}" FontFamily="Yu Gothic UI" FontSize="14"
                                        FontWeight="Bold"/>
                         </DockPanel>
-                        <Button DockPanel.Dock="Top" Content="☑ 現在のファイルを選択" Click="BtnSelectCurrentTagFile_Click" Padding="4,2" FontSize="11"
+                        <Button x:Name="BtnSelectCurrentTagFile" DockPanel.Dock="Top" Content="☑ 現在のファイルを選択" Click="BtnSelectCurrentTagFile_Click" Padding="4,2" FontSize="11"
                                 HorizontalAlignment="Left" Margin="0,0,0,4"
                                 Background="{DynamicResource ThemePanel}" Foreground="{DynamicResource ThemeText}" BorderBrush="{DynamicResource ThemeBorder}"/>
                         <ListBox x:Name="TagFileListPanel" Background="Transparent" BorderThickness="0"
@@ -706,10 +812,10 @@
                     </DockPanel>
 
                     <DockPanel x:Name="TagVideoRightSidebarContent" Margin="12" Visibility="Collapsed">
-                        <TextBlock DockPanel.Dock="Top" Text="検索" Foreground="{DynamicResource ThemeText}"
+                        <TextBlock x:Name="TagVideoSearchTitle" DockPanel.Dock="Top" Text="検索" Foreground="{DynamicResource ThemeText}"
                                    FontFamily="Yu Gothic UI" FontSize="14" FontWeight="Bold" Margin="0,0,0,8"/>
 
-                        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <StackPanel x:Name="TagVideoSearchForm" DockPanel.Dock="Top" Margin="0,0,0,8">
                             <TextBlock Text="タグ" Foreground="{DynamicResource ThemeSubtext}" FontFamily="Yu Gothic UI" FontSize="12" Margin="0,0,0,2"/>
                             <StackPanel x:Name="TagVideoSearchChipsPanel" Margin="0,0,0,4"/>
                             <Button Content="+ タグで絞り込む" Click="BtnTagVideoSearchPickTags_Click" Padding="4" Margin="0,0,0,6"
@@ -754,10 +860,18 @@
                             </Grid>
                         </StackPanel>
 
-                        <Border DockPanel.Dock="Top" Height="1" Background="{DynamicResource ThemeBorder}" Margin="0,0,0,8"/>
+                        <Border x:Name="TagVideoSearchSeparator" DockPanel.Dock="Top" Height="1" Background="{DynamicResource ThemeBorder}" Margin="0,0,0,8"/>
+
+                        <!-- タッチモード専用の行（タグ閲覧側のTouchTagListButtonsと同じ） -->
+                        <UniformGrid x:Name="TouchTagVideoListButtons" DockPanel.Dock="Top" Rows="1" Margin="0,0,0,6" Visibility="Collapsed">
+                            <Button Content="🔍 検索実行" Style="{StaticResource AccentButton}" Click="BtnExecuteTagVideoSearch_Click"
+                                    FontFamily="Segoe UI Emoji, Yu Gothic UI" FontSize="13" Padding="2,6" Margin="0,0,2,0"/>
+                            <Button Content="▶ 先頭を開く" Style="{StaticResource DarkButton}" Click="BtnOpenTopTagVideoFile_Click"
+                                    FontSize="13" Padding="2,6" Margin="2,0,0,0"/>
+                        </UniformGrid>
 
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
-                            <Button DockPanel.Dock="Right" Content="▶ 先頭を開く" Click="BtnOpenTopTagVideoFile_Click" Padding="4,2" FontSize="11"
+                            <Button x:Name="BtnOpenTopTagVideoFile" DockPanel.Dock="Right" Content="▶ 先頭を開く" Click="BtnOpenTopTagVideoFile_Click" Padding="4,2" FontSize="11"
                                     Background="{DynamicResource ThemePanel}" Foreground="{DynamicResource ThemeText}" BorderBrush="{DynamicResource ThemeBorder}"/>
                             <Button x:Name="BtnToggleTagVideoWrap" DockPanel.Dock="Right" Click="BtnToggleTagVideoWrap_Click" Padding="4,2" FontSize="11" Margin="0,0,4,0"
                                     Background="{DynamicResource ThemePanel}" Foreground="{DynamicResource ThemeText}" BorderBrush="{DynamicResource ThemeBorder}"/>
@@ -765,7 +879,7 @@
                                        Foreground="{DynamicResource ThemeText}" FontFamily="Yu Gothic UI" FontSize="14"
                                        FontWeight="Bold"/>
                         </DockPanel>
-                        <Button DockPanel.Dock="Top" Content="☑ 現在のファイルを選択" Click="BtnSelectCurrentTagVideoFile_Click" Padding="4,2" FontSize="11"
+                        <Button x:Name="BtnSelectCurrentTagVideoFile" DockPanel.Dock="Top" Content="☑ 現在のファイルを選択" Click="BtnSelectCurrentTagVideoFile_Click" Padding="4,2" FontSize="11"
                                 HorizontalAlignment="Left" Margin="0,0,0,4"
                                 Background="{DynamicResource ThemePanel}" Foreground="{DynamicResource ThemeText}" BorderBrush="{DynamicResource ThemeBorder}"/>
                         <ListBox x:Name="TagVideoFileListPanel" Background="Transparent" BorderThickness="0"
@@ -801,7 +915,7 @@
         </Grid>
 
         <!-- STATUS BAR -->
-        <Border Grid.Row="2" Background="{DynamicResource ThemePanel}" BorderBrush="{DynamicResource ThemeBorder}" BorderThickness="0,1,0,0">
+        <Border x:Name="StatusBarBorder" Grid.Row="2" Background="{DynamicResource ThemePanel}" BorderBrush="{DynamicResource ThemeBorder}" BorderThickness="0,1,0,0">
             <DockPanel Margin="8,0">
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
                     <TextBlock x:Name="TxtFileSize" Foreground="{DynamicResource ThemeSubtext}"
